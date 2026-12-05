@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChildSafe Tracker</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#eef2f4;--card:#fff;--ink:#14212b;--mute:#5d6d78;--line:#d5dde2;--ok:#0e8a6b;--bad:#d6283a;--zone:#2467d1;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#10171c;--card:#1a242b;--ink:#e8eef1;--mute:#93a4af;--line:#2d3b44;--ok:#35c49c;--bad:#ff5b6b;--zone:#6aa1ff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}
+.pill{padding:4px 12px;border-radius:99px;font-weight:600;font-size:13px;background:var(--line);color:var(--mute)}
+.pill.on{background:var(--ok);color:#fff}.pill.off{background:var(--bad);color:#fff}
+#banner{display:none;padding:14px 18px;font-weight:700;color:#fff;background:var(--bad)}
+main{display:grid;grid-template-columns:320px 1fr;gap:14px;padding:14px;max-width:1200px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 3px}
+input[type=text],input[type=number],input[type=password]{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{padding:9px 12px;border:0;border-radius:6px;background:var(--zone);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin:8px 6px 0 0}
+button.alt{background:var(--line);color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--zone);outline-offset:2px}
+.row{display:flex;align-items:center;gap:8px;margin-top:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.stat b{display:block;font-size:20px}.stat span{font-size:12px;color:var(--mute)}
+#map{height:420px;border-radius:8px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:5px 6px;border-top:1px solid var(--line)}
+.SOS,.GEOFENCE,.OFFLINE{color:var(--bad);font-weight:700}
+details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
+.prob{padding:8px 10px;border-radius:6px;margin:6px 0;font-size:13px;border-left:4px solid var(--mute);background:var(--bg)}
+.prob.err{border-color:var(--bad)}.prob.warn{border-color:#d98a00}.prob.ok{border-color:var(--ok)}
+#con{height:240px;overflow:auto;background:#0b1217;color:#b8e3cf;font:12px/1.5 ui-monospace,Consolas,monospace;padding:10px;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin:0}
+.kv td:first-child{color:var(--mute);width:48%}
+</style>
+</head>
+<body>
+<header><h1>ChildSafe Tracker</h1><span id="link" class="pill">Connecting…</span></header>
+<div id="banner"></div>
+<main>
+<aside>
+  <div class="card">
+    <h2>Safe zone</h2>
+    <p style="margin:0;font-size:13px;color:var(--mute)">Click the map to place the center, or use the device position.</p>
+    <label>Center latitude</label><input id="clat" type="number" step="0.000001">
+    <label>Center longitude</label><input id="clng" type="number" step="0.000001">
+    <label>Radius: <b id="rv">100</b> m</label><input id="rad" type="range" min="5" max="2000" step="5" value="100" style="width:100%">
+    <div class="row"><input id="armed" type="checkbox"><label for="armed" style="margin:0;color:var(--ink);font-weight:600">Arm geofence</label></div>
+    <button id="usepos" class="alt">Use device position</button>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Alerts</h2>
+    <p style="margin:0;font-size:13px;color:var(--mute)">Keep this page open. Sound, banner and desktop notification fire on SOS, zone exit and tracker offline.</p>
+    <button id="enable">Enable sound &amp; notifications</button>
+    <button id="sim" class="alt">Run demo (no hardware)</button>
+    <details><summary>Telegram (optional)</summary>
+      <label>Bot token</label><input id="tgt" type="password" placeholder="123456:ABC…">
+      <label>Chat ID</label><input id="tgc" type="text" placeholder="987654321">
+    </details>
+    <details><summary>Device ID</summary>
+      <label>Must match the firmware</label><input id="dev" type="text">
+      <button id="apply" class="alt">Apply</button>
+    </details>
+  </div>
+</aside>
+<section>
+  <div class="stats card">
+    <div class="stat"><b id="sGps">–</b><span>GPS</span></div>
+    <div class="stat"><b id="sDist">–</b><span>Distance from center</span></div>
+    <div class="stat"><b id="sSat">–</b><span>Satellites / HDOP</span></div>
+    <div class="stat"><b id="sSeen">never</b><span>Last data</span></div>
+  </div>
+  <div class="card" style="margin-bottom:14px"><h2>Problems</h2><div id="probs"></div></div>
+<div id="map"></div>
+  <div class="card" style="margin-top:14px"><h2>Diagnostics</h2><table class="kv" id="diag"></table></div>
+<div class="card" style="margin-top:14px"><h2>Live console <span style="font-weight:400;color:var(--mute)">(same lines as the Serial Monitor)</span></h2><pre id="con"></pre></div>
+<div class="card" style="margin-top:14px"><h2>Event log</h2><table id="log"></table></div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+const EARTH_R = 6371008.8, CONFIRM_N = 3, HYST_M = 10, OFFLINE_S = 90;
+const $ = id => document.getElementById(id);
+
+// ---- settings (saved in this browser only)
+let cfg = {dev:"kid01-change-me-7f3a", lat:0, lng:0, rad:100, armed:false, tgt:"", tgc:""};
+try { Object.assign(cfg, JSON.parse(localStorage.getItem("childsafe") || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem("childsafe", JSON.stringify(cfg)); } catch (e) {} };
+
+// ---- state
+const S = {streak:0, breach:false, prevSos:false, lastN:null, seen:0, offAlerted:false, pos:null, demo:false};
+
+// ---- Haversine: great-circle distance in metres
+function haversine(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180, p1 = lat1 * r, p2 = lat2 * r;
+  const a = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+  return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// ---- map
+const map = L.map("map").setView([cfg.lat || 20, cfg.lng || 78], cfg.lat ? 16 : 4);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  {maxZoom: 19, attribution: "Tiles © Esri"}).addTo(map);
+const zone = L.circle([cfg.lat, cfg.lng], {radius: cfg.rad, color: "#2467d1", fillOpacity: .12}).addTo(map);
+const trail = L.polyline([], {color: "#667", weight: 3}).addTo(map);
+const dot = L.circleMarker([0, 0], {radius: 9, color: "#fff", weight: 2, fillColor: "#0e8a6b", fillOpacity: 1});
+map.on("click", e => { cfg.lat = +e.latlng.lat.toFixed(6); cfg.lng = +e.latlng.lng.toFixed(6); reset(); drawCfg(); });
+
+// ---- alerts
+let audio = null;
+function beep() {
+  if (!audio) return;
+  [0, .35, .7].forEach(t => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.value = .25; o.connect(g); g.connect(audio.destination);
+    o.start(audio.currentTime + t); o.stop(audio.currentTime + t + .2);
+  });
+}
+function alertUser(kind, msg, lat, lng) {
+  log(kind, msg);
+  const b = $("banner"); b.textContent = msg; b.style.display = "block";
+  beep();
+  try { if (window.Notification && Notification.permission === "granted") new Notification("ChildSafe", {body: msg}); } catch (e) {}
+  if (cfg.tgt && cfg.tgc) {
+    const base = "https://api.telegram.org/bot" + cfg.tgt;
+    const post = (m, body) => fetch(base + "/" + m, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.assign({chat_id: cfg.tgc}, body))})
+      .then(r => { if (!r.ok) log("OFFLINE", "Telegram send failed: check bot token and chat ID"); })
+      .catch(() => log("OFFLINE", "Telegram unreachable (network issue)"));
+    post("sendMessage", {text: msg});
+    if (lat != null) post("sendLocation", {latitude: lat, longitude: lng});
+  }
+}
+function log(kind, msg) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = "<td>" + new Date().toLocaleTimeString() + "</td><td class='" + kind + "'>" + kind + "</td><td></td>";
+  tr.cells[2].textContent = msg;
+  $("log").prepend(tr);
+}
+
+// ---- telemetry handler (same rules as the Python engine)
+function handle(p) {
+  S.seen = Date.now();
+  if (S.offAlerted) { S.offAlerted = false; log("INFO", "Tracker is back online"); }
+  const fix = !!p.fix && p.lat != null;
+  if (fix) {
+    S.pos = [p.lat, p.lng];
+    trail.addLatLng(S.pos);
+    dot.setLatLng(S.pos).addTo(map);
+    if (!S.panned) { map.setView(S.pos, 17); S.panned = true; }   // jump to the device once
+  }
+  const sos = !!p.sos;
+  if (sos && (!S.prevSos || p.sos_n !== S.lastN)) {
+    alertUser("SOS", "🚨 SOS! Child pressed the emergency button " +
+      (fix ? "(" + p.lat.toFixed(6) + ", " + p.lng.toFixed(6) + ")" : "(location unknown, no GPS fix)"),
+      S.pos && S.pos[0], S.pos && S.pos[1]);
+  }
+  S.prevSos = sos; S.lastN = p.sos_n;
+
+  let d = null;
+  if (fix && (cfg.lat || cfg.lng)) {
+    d = haversine(cfg.lat, cfg.lng, p.lat, p.lng);
+    if (cfg.armed) {
+      if (d > cfg.rad) {
+        S.streak++;
+        if (!S.breach && S.streak >= CONFIRM_N) {
+          S.breach = true;
+          alertUser("GEOFENCE", "⚠️ Child left the safe zone: " + d.toFixed(0) + " m from center (limit " + cfg.rad + " m)", p.lat, p.lng);
+        }
+      } else {
+        S.streak = 0;
+        if (S.breach && d < cfg.rad - Math.min(HYST_M, cfg.rad * 0.2)) { S.breach = false; alertUser("INFO", "✅ Child is back inside the safe zone", p.lat, p.lng); }
+      }
+    }
+  }
+  dot.setStyle({fillColor: (S.breach || sos) ? "#d6283a" : "#0e8a6b"});
+  $("sGps").textContent = fix ? "Fix" : "Acquiring…";
+  $("sDist").textContent = d == null ? "–" : d.toFixed(0) + " m";
+  $("sSat").textContent = (p.sat || 0) + " / " + (p.hdop != null ? p.hdop : "–");
+}
+
+// ---- settings UI
+function reset() { S.streak = 0; S.breach = false; save(); }
+function drawCfg() {
+  $("clat").value = cfg.lat; $("clng").value = cfg.lng; $("rad").value = cfg.rad; $("rv").textContent = cfg.rad;
+  $("armed").checked = cfg.armed; $("dev").value = cfg.dev; $("tgt").value = cfg.tgt; $("tgc").value = cfg.tgc;
+  zone.setLatLng([cfg.lat, cfg.lng]).setRadius(cfg.rad);
+  if (cfg.lat || cfg.lng) map.setView([cfg.lat, cfg.lng], Math.max(map.getZoom(), 15));
+}
+$("clat").onchange = () => { cfg.lat = +$("clat").value; reset(); drawCfg(); };
+$("clng").onchange = () => { cfg.lng = +$("clng").value; reset(); drawCfg(); };
+$("rad").oninput = () => { cfg.rad = +$("rad").value; $("rv").textContent = cfg.rad; zone.setRadius(cfg.rad); reset(); };
+$("armed").onchange = () => { cfg.armed = $("armed").checked; reset(); log("INFO", cfg.armed ? "Geofence armed" : "Geofence disarmed"); };
+$("usepos").onclick = () => { if (S.pos) { cfg.lat = S.pos[0]; cfg.lng = S.pos[1]; reset(); drawCfg(); } else alert("No GPS position yet."); };
+$("tgt").onchange = () => { cfg.tgt = $("tgt").value.trim(); save(); };
+$("tgc").onchange = () => { cfg.tgc = $("tgc").value.trim(); save(); };
+$("banner").onclick = () => { $("banner").style.display = "none"; };
+$("enable").onclick = () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  if (window.Notification) Notification.requestPermission();
+  beep(); log("INFO", "Sound and notifications enabled");
+};
+
+// ---- MQTT
+let client = null, topic = "";
+function connect() {
+  if (typeof mqtt === "undefined") { log("OFFLINE", "MQTT library failed to load (check internet / ad-blocker), then reload the page"); return; }
+  if (client) client.end(true);
+  topic = "childsafe/" + cfg.dev + "/#";
+  client = mqtt.connect(BROKER, {reconnectPeriod: 2000, keepalive: 30, clientId: "dash-" + Math.random().toString(16).slice(2)});
+  client.on("connect", () => { S.broker = true; client.subscribe(topic); log("INFO", "Connected to broker, listening on " + topic); });
+  client.on("close", () => { S.broker = false; log("INFO", "Broker connection closed, retrying…"); });
+  client.on("message", (t, m) => {
+    try {
+      if (t.endsWith("/telemetry")) { const raw = m.toString(), p = JSON.parse(raw); if (!S.demo) { diagPacket(p, raw); handle(p); } }
+      else if (t.endsWith("/status")) { S.dev = m.toString(); log("STATUS", "Device reported: " + S.dev); }
+    } catch (e) { console.warn("bad packet", e); }
+  });
+  client.on("error", e => console.warn(e));
+}
+$("apply").onclick = () => { cfg.dev = $("dev").value.trim() || cfg.dev; save(); connect(); log("INFO", "Listening for " + cfg.dev); };
+
+// ---- demo: fake child walking east 10 m/s, SOS at step 25
+$("sim").onclick = () => {
+  if (S.demo) return;
+  if (!(cfg.lat || cfg.lng)) { cfg.lat = 22.5726; cfg.lng = 88.3639; drawCfg(); }   // Kolkata default
+  cfg.armed = true; $("armed").checked = true; reset(); trail.setLatLngs([]);
+  S.demo = true; let n = 0;
+  log("INFO", "Demo started: walking east, SOS at step 25");
+  const id = setInterval(() => {
+    const lng = cfg.lng + (n * 10) / (111320 * Math.cos(cfg.lat * Math.PI / 180));
+    handle({fix: true, lat: +cfg.lat.toFixed(6), lng: +lng.toFixed(6), sat: 8, hdop: 1.1,
+            sos: n >= 25 && n < 30, sos_n: n >= 25 ? 1 : 0});
+    if (++n > 40) { clearInterval(id); S.demo = false; log("INFO", "Demo finished"); }
+  }, 1000);
+};
+
+// ---- link status + offline watchdog
+setInterval(() => {
+  const age = S.seen ? (Date.now() - S.seen) / 1000 : null;
+  const on = age != null && age < 15;
+  const l = $("link"); l.textContent = on ? "Tracker online" : (S.seen ? "Tracker offline" : "Waiting for tracker");
+  l.className = "pill " + (on ? "on" : (S.seen ? "off" : ""));
+  $("sSeen").textContent = age == null ? "never" : Math.round(age) + "s ago";
+  if (cfg.armed && S.seen && !S.demo && !S.offAlerted && age > OFFLINE_S) {
+    S.offAlerted = true;
+    alertUser("OFFLINE", "📡 No data from tracker for " + OFFLINE_S + "s (Wi-Fi lost or battery dead). Last known position is on the map.", S.pos && S.pos[0], S.pos && S.pos[1]);
+  }
+}, 1000);
+
+drawCfg();
+// ---- diagnostics: everything the Serial Monitor shows, plus problem detection
+Object.assign(S, {p: null, dev: "unknown", broker: null, reboots: 0, prevUp: null, pkts: 0, prevN: null});
+const con = $("con");
+function conLine(t) {
+  con.textContent += new Date().toLocaleTimeString() + "  " + t + "\n";
+  const lines = con.textContent.split("\n");
+  if (lines.length > 120) con.textContent = lines.slice(-100).join("\n");
+  con.scrollTop = con.scrollHeight;
+}
+function diagPacket(p, raw) {
+  S.p = p; S.pkts++;
+  if (S.prevUp != null && p.up < S.prevUp) { S.reboots++; log("INFO", "Tracker restarted (uptime reset)"); }
+  S.prevUp = p.up;
+  if (p.sos_n != null && S.prevN != null && p.sos_n > S.prevN) conLine("[SOS] Confirmed press #" + p.sos_n);
+  S.prevN = p.sos_n;
+  conLine("[DBG] wifi=1 mqtt=1 sats=" + (p.sat || 0) + " hdop=" + p.hdop + " fix=" + (p.fix ? 1 : 0) +
+          " chars=" + (p.chars ?? "?") + " sentOK=" + (p.ok ?? "?") + " badCRC=" + (p.bad ?? "?"));
+  conLine("[TX] " + raw);
+  renderDiag();
+}
+const kv = (k, v) => "<tr><td>" + k + "</td><td><b>" + v + "</b></td></tr>";
+function renderDiag() {
+  const p = S.p || {};
+  const age = S.seen ? Math.round((Date.now() - S.seen) / 1000) : null;
+  const q = p.rssi == null ? "–" : p.rssi + " dBm (" + (p.rssi > -60 ? "excellent" : p.rssi > -70 ? "good" : p.rssi > -80 ? "fair" : "weak") + ")";
+  const pct = p.ok != null && (p.ok + p.bad) > 0 ? (100 * p.bad / (p.ok + p.bad)).toFixed(1) + "% bad" : "–";
+  $("diag").innerHTML =
+    kv("Tracker link", age != null && age < 15 ? "online" : S.seen ? "offline" : "no data yet") +
+    kv("Device status (from broker)", S.dev) +
+    kv("Dashboard ↔ broker", S.broker == null ? "connecting…" : S.broker ? "connected" : "disconnected") +
+    kv("Wi-Fi signal", q) +
+    kv("GPS fix", p.fix ? "yes" : "no") +
+    kv("Satellites / HDOP", (p.sat ?? "–") + " / " + (p.hdop ?? "–")) +
+    kv("Position age", p.age == null ? "–" : p.age < 0 ? "never" : (p.age / 1000).toFixed(1) + " s") +
+    kv("Speed", p.spd == null ? "–" : Number(p.spd).toFixed(1) + " km/h") +
+    kv("GPS characters received", p.chars ?? "–") +
+    kv("GPS sentences OK / bad", (p.ok ?? "–") + " / " + (p.bad ?? "–") + " (" + pct + ")") +
+    kv("SOS presses / active", (p.sos_n ?? "–") + " / " + (p.sos ? "YES" : "no")) +
+    kv("Uptime", p.up == null ? "–" : Math.floor(p.up / 60) + " min " + (p.up % 60) + " s") +
+    kv("Restarts seen", S.reboots) +
+    kv("Free memory", p.heap == null ? "–" : (p.heap / 1024).toFixed(0) + " KB") +
+    kv("Packets received", S.pkts);
+}
+function renderProblems() {
+  const p = S.p, age = S.seen ? (Date.now() - S.seen) / 1000 : null, out = [];
+  const add = (lvl, msg) => out.push([lvl, msg]);
+  if (typeof mqtt === "undefined") add("err", "MQTT library not loaded: check internet or ad-blocker, then reload the page.");
+  else if (S.broker === false) add("err", "Dashboard cannot reach the broker (network, VPN or firewall may be blocking port 8884).");
+  if (!S.demo) {
+    if (age == null) add("warn", "Waiting for the first packet from the tracker. Is it powered and on the hotspot? Does the Device ID match?");
+    else if (age > 15) add("err", "No data from the tracker for " + Math.round(age) + " s. It may be out of Wi-Fi range, unpowered or crashed.");
+    if (S.dev === "offline") add("err", "Broker reports the tracker as disconnected (Wi-Fi lost or power cut).");
+  }
+  if (p && age != null && age <= 15) {
+    if (p.chars != null && p.up > 10 && p.chars < 10) add("err", "GPS is sending no data: check TXD to D7, RXD to D6, VCC and GND.");
+    else if (p.ok != null && p.ok + p.bad > 20 && p.bad / (p.ok + p.bad) > 0.1) add("warn", "GPS data is noisy (over 10% bad checksums): reseat or shorten the jumper wires.");
+    if (!p.fix) {
+      const why = [];
+      if ((p.sat || 0) < 4) why.push("only " + (p.sat || 0) + " satellites (need 4 or more)");
+      if (p.hdop > 5) why.push("HDOP " + p.hdop + " is too high (need under 5)");
+      if (p.age > 3000) why.push("position is " + (p.age / 1000).toFixed(0) + " s old");
+      add("warn", "No GPS fix: " + (why.join("; ") || "waiting for a position") + ". Move to open sky with the antenna facing up.");
+    }
+    if (p.rssi != null && p.rssi < -80) add("warn", "Weak Wi-Fi signal (" + p.rssi + " dBm): move closer to the hotspot.");
+    if (p.sos) add("err", "SOS is active.");
+  }
+  if (S.breach) add("err", "Child is outside the safe zone.");
+  if (S.pos && !cfg.lat && !cfg.lng) add("warn", "Safe zone not set: click “Use device position”.");
+  if (!cfg.armed) add("warn", "Geofence is not armed.");
+  if (!audio) add("warn", "Sound and notifications are off: click “Enable sound & notifications”.");
+  const box = $("probs");
+  box.innerHTML = "";
+  (out.length ? out : [["ok", "No problems detected."]]).forEach(([l, m]) => {
+    const d = document.createElement("div"); d.className = "prob " + l; d.textContent = m; box.appendChild(d);
+  });
+}
+setInterval(() => { renderDiag(); renderProblems(); }, 1000);
+renderDiag(); renderProblems();
+
+connect();
+</script>
+</body>
+</html>
