@@ -19,9 +19,8 @@ Connections:
 3. **NEO-6M TXD** → XIAO **D7** (GPIO20, RX)
 4. **NEO-6M RXD** → XIAO **D6** (GPIO21, TX)
 5. **SOS button** → one leg to **D1** (GPIO3), the other leg to **GND** (internal pull-up, no resistor needed)
-6. **Buzzer +** → **D9** (GPIO9), **Buzzer −** → **GND** (if the board won't boot, use D2 and set `PIN_BUZZER = 4`)
-7. **Wi-Fi antenna** attached to the XIAO's antenna connector
-8. **Power:** USB cable to a laptop or power bank
+6. **Wi-Fi antenna** attached to the XIAO's antenna connector
+7. **Power:** USB cable to a laptop or power bank
 
 
 Software stack used:
